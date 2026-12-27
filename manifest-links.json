@@ -1,0 +1,10 @@
+{
+  "links": [
+    {
+      "rel": "orca:web:preview",
+      "href": "https://miftumer-arch.github.io/orca-canary-20261227/index.html?orca:default=true",
+      "title": "HB1 Canary",
+      "icon": "https://miftumer-arch.github.io/orca-canary-20261227/icon.png"
+    }
+  ]
+}

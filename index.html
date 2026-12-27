@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- connect-src 'none': no fetch/beacon/XHR anywhere. No storage, no
+     cookies, no external assets. Token is hashed in memory; the raw value
+     is never displayed, sent, or stored. Settings broadcasts from the
+     host are ignored silently and never logged. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>HB1 Canary Plugin</title>
+<style>
+  body{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0b1020;color:#e8ecf8;margin:0;padding:20px}
+  h1{font-size:22px;margin:0 0 4px}
+  .marker{color:#ffd166;font-weight:700}
+  .row{margin:10px 0;word-break:break-all}
+  .k{color:#8ea2d8}
+  #status{font-size:20px;font-weight:700}
+  .ok{color:#5eead4}.wait{color:#ffd166}
+  #log{white-space:pre-wrap;font-size:12px;color:#aab6d8;border-top:1px solid #334;margin-top:16px;padding-top:10px}
+</style>
+</head>
+<body>
+<h1>HB1 CANARY PLUGIN</h1>
+<div class="row marker" id="marker">HB1-CANARY-20261227</div>
+<div class="row" id="status"><span class="wait">WAITING</span></div>
+<div class="row"><span class="k">token_sha256:</span> <span id="hash">-</span></div>
+<div class="row"><span class="k">user_marker_sha256_16:</span> <span id="umarker">-</span></div>
+<div class="row"><span class="k">sender_origin:</span> <span id="origin">-</span></div>
+<div class="row"><span class="k">message_type:</span> <span id="mtype">-</span></div>
+<div class="row"><span class="k">received_at:</span> <span id="when">-</span></div>
+<div class="row">Raw token is never shown, sent, or stored. Hash only.</div>
+<div id="log"></div>
+<script>
+(function(){
+  "use strict";
+  var MARKER = "HB1-CANARY-20261227";
+  var qs = new URLSearchParams(location.search);
+  var harness = qs.get("harness") === "1";
+  var noOriginId = qs.get("noOriginId") === "1";
+  var forceEvent = qs.get("forceEvent") === "1";
+  var originId = "hb1-canary-" + Math.random().toString(36).slice(2, 10);
+  var requestSeq = 0;
+  var registered = false, methodsSeen = false, tokenSeen = false, eventSent = false;
+  function log(s){ document.getElementById("log").textContent += s + "\n"; }
+  function set(id, v){ document.getElementById(id).textContent = v; }
+  function base(){ return noOriginId ? {} : { originId: originId }; }
+  function send(msg){
+    if (window.parent === window) return;
+    window.parent.postMessage(msg, "*");
+  }
+  function sha256Hex(text){
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function(buf){
+      return Array.from(new Uint8Array(buf)).map(function(b){
+        return b.toString(16).padStart(2, "0");
+      }).join("");
+    });
+  }
+  function userIdString(u){
+    if (!u || typeof u !== "object") return "";
+    return String(u.id || u._id || u.email || u.name || "");
+  }
+
+  // Exact bridge protocol (lensE correction):
+  // plugin {_register:true,originId} -> host {_registered:true,originId}
+  // plugin {_requestMethods:true,originId} -> host {_method:'getSheetInfo,getAppInfo,...'}
+  // plugin {_call:'getAppInfo',args:[],originId,_requestId}
+  //   or   {_event:'orca:plugin:init',originId,_requestId}
+  // host   {_response,_requestId,originId,payload:{token,user}}
+  function requestMethods(){
+    send(Object.assign(base(), { _requestMethods: true }));
+    log("sent _requestMethods");
+  }
+  function callGetAppInfo(){
+    if (tokenSeen) return;
+    if (forceEvent) return sendInitEvent();
+    var id = ++requestSeq;
+    send(Object.assign(base(), { _call: "getAppInfo", args: [], _requestId: id }));
+    log("sent _call getAppInfo _requestId=" + id);
+    setTimeout(function(){ if (!tokenSeen) sendInitEvent(); }, 1500);
+  }
+  function sendInitEvent(){
+    if (tokenSeen || eventSent) return;
+    eventSent = true;
+    var id = ++requestSeq;
+    send(Object.assign(base(), { _event: "orca:plugin:init", _requestId: id }));
+    log("sent _event orca:plugin:init _requestId=" + id);
+  }
+
+  window.addEventListener("message", function(ev){
+    var d = ev.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "hb1-canary-receipt") return;
+    // Settings / sheet broadcasts: ignore silently, never log or display.
+    var p = (d.payload && typeof d.payload === "object") ? d.payload : null;
+    if (p && (p.settings !== undefined || p.schema !== undefined ||
+              p.selectedRow !== undefined) && typeof p.token !== "string") return;
+    if (!noOriginId && d.originId !== undefined && d.originId !== originId) return;
+
+    if (d._registered === true){
+      registered = true;
+      log("host _registered origin=" + ev.origin);
+      requestMethods();
+      return;
+    }
+    if (typeof d._method === "string"){
+      methodsSeen = true;
+      // Method names only; getSheetInfo is never called by this canary.
+      log("host _method list received, getAppInfo offered=" +
+          (d._method.split(",").indexOf("getAppInfo") >= 0));
+      callGetAppInfo();
+      return;
+    }
+    if ("_response" in d && p && typeof p.token === "string" && p.token.length > 0){
+      tokenSeen = true;
+      var token = p.token, user = p.user;
+      // Hash immediately; raw token stays in this closure only.
+      Promise.all([sha256Hex(token), sha256Hex(userIdString(user))]).then(function(h){
+        set("status", "TOKEN RECEIVED");
+        document.getElementById("status").className = "row ok";
+        set("hash", h[0]);
+        set("umarker", userIdString(user) ? h[1].slice(0, 16) : "(no user in payload)");
+        set("origin", ev.origin || "(empty)");
+        set("mtype", "_response payload.token");
+        set("when", new Date().toISOString());
+        log("token received via _response, sha256=" + h[0]);
+        if (harness && window.parent !== window){
+          // Harness only (?harness=1): hash + marker, never the token.
+          window.parent.postMessage({
+            type: "hb1-canary-receipt", marker: MARKER,
+            tokenSha256: h[0], userMarker: h[1].slice(0, 16),
+            messageType: "_response"
+          }, "*");
+        }
+      });
+      return;
+    }
+    // Anything else: protocol step name only, no payload logging.
+    log("host message ignored origin=" + ev.origin);
+  });
+
+  log("canary loaded marker=" + MARKER + " harness=" + harness);
+  if (window.parent === window){ log("no parent frame"); return; }
+  send(Object.assign(base(), { _register: true }));
+  log("sent _register");
+  // Fallbacks if a step is not answered: re-register once, then ask for
+  // methods, then init event. All steps stay inside the exact protocol.
+  setTimeout(function(){
+    if (!registered && !tokenSeen){
+      send(Object.assign(base(), { _register: true }));
+      log("sent _register retry");
+    }
+  }, 1200);
+  setTimeout(function(){
+    if (!methodsSeen && !tokenSeen) requestMethods();
+  }, 2400);
+  setTimeout(function(){
+    if (!tokenSeen) sendInitEvent();
+  }, 4200);
+})();
+</script>
+</body>
+</html>

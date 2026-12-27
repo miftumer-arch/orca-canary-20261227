@@ -1,0 +1,15 @@
+{
+  "plugins": [
+    {
+      "name": "HB1 Canary",
+      "title": "HB1 Canary",
+      "label": "HB1 Canary",
+      "href": "index.html?orca:default=true",
+      "url": "index.html?orca:default=true",
+      "src": "index.html?orca:default=true",
+      "icon": "icon.png",
+      "default": true,
+      "orca:default": true
+    }
+  ]
+}
