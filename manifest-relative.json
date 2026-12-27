@@ -7,7 +7,7 @@
       "href": "index.html?orca:default=true",
       "url": "index.html?orca:default=true",
       "src": "index.html?orca:default=true",
-      "icon": "icon.png",
+      "icon": "icon.svg",
       "default": true,
       "orca:default": true
     }

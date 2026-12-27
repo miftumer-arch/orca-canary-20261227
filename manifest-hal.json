@@ -3,7 +3,7 @@
     "orca:web:preview": {
       "title": "HB1 Canary",
       "href": "https://miftumer-arch.github.io/orca-canary-20261227/index.html?orca:default=true",
-      "icon": "https://miftumer-arch.github.io/orca-canary-20261227/icon.png"
+      "icon": "https://miftumer-arch.github.io/orca-canary-20261227/icon.svg"
     }
   }
 }
